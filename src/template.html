@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dienstplan Excel → DIVERA-CSV</title>
+<style>
+  :root { --blue:#003399; --blue2:#1a4fb8; --bg:#f4f6fa; --line:#d8dde8; --text:#1c2233; --muted:#5d667a; --warn:#b26a00; --warnbg:#fff6e5; --ok:#1d7a3a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { background:var(--blue); color:#fff; padding:14px 24px; }
+  header h1 { margin:0; font-size:19px; font-weight:600; }
+  header p { margin:2px 0 0; opacity:.8; font-size:13px; }
+  main { max-width:1200px; margin:0 auto; padding:20px 24px 40px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px 18px; margin-bottom:16px; }
+  .card h2 { margin:0 0 12px; font-size:15px; font-weight:600; color:var(--blue); }
+  #drop { border:2px dashed #9fb0d6; border-radius:8px; padding:26px; text-align:center; cursor:pointer; color:var(--muted); transition:.15s; }
+  #drop.hover { background:#eef3ff; border-color:var(--blue); color:var(--blue); }
+  #drop strong { color:var(--text); }
+  .row { display:flex; flex-wrap:wrap; gap:14px 22px; align-items:flex-end; }
+  label.f { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  select, input[type=text] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:5px; min-width:220px; background:#fff; color:var(--text); }
+  button { font:inherit; border:0; border-radius:6px; padding:9px 16px; cursor:pointer; }
+  .primary { background:var(--blue); color:#fff; font-weight:600; }
+  .primary:hover { background:var(--blue2); }
+  .primary:disabled { background:#a9b3c9; cursor:default; }
+  .ghost { background:transparent; color:var(--blue); padding:6px 8px; }
+  .stats { display:flex; gap:18px; font-size:14px; margin-bottom:10px; flex-wrap:wrap; }
+  .stats b { font-size:17px; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th { text-align:left; background:#eef1f7; padding:7px 8px; border-bottom:1px solid var(--line); position:sticky; top:0; font-weight:600; }
+  td.nw { white-space:nowrap; }
+  td { padding:5px 8px; border-bottom:1px solid #edf0f5; vertical-align:top; }
+  td.ed { outline:none; }
+  td.ed:focus { background:#fffbe0; box-shadow:inset 0 0 0 1px #e0c200; }
+  td.src { color:var(--muted); font-size:12px; max-width:280px; }
+  tr.off td:not(:first-child) { color:#a3a9b6; text-decoration:line-through; }
+  .tablewrap { max-height:520px; overflow:auto; border:1px solid var(--line); border-radius:6px; }
+  .warn { background:var(--warnbg); border:1px solid #f0d199; border-radius:6px; padding:10px 14px; color:#5a3a00; font-size:13.5px; }
+  .warn ul { margin:6px 0 0; padding-left:18px; }
+  .err { background:#fdecec; border:1px solid #f3b5b5; color:#8a1c1c; border-radius:6px; padding:10px 14px; }
+  .hint { color:var(--muted); font-size:12.5px; margin-top:8px; }
+  .okmsg { color:var(--ok); font-weight:600; margin-left:12px; }
+  .hidden { display:none; }
+  code { background:#eef1f7; padding:1px 4px; border-radius:3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dienstplan Excel → DIVERA-CSV</h1>
+  <p>Läuft komplett lokal im Browser – die Datei verlässt den Rechner nicht.</p>
+</header>
+<main>
+  <div class="card">
+    <h2>1. Excel-Datei wählen</h2>
+    <div id="drop"><strong>Dienstplan (.xlsx) hierher ziehen</strong><br>oder klicken zum Auswählen</div>
+    <input type="file" id="file" accept=".xlsx,.xlsm,.xls" class="hidden">
+    <div id="error" class="err hidden" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card hidden" id="settings">
+    <h2>2. Einstellungen</h2>
+    <div class="row">
+      <label class="f">Tabellenblatt
+        <select id="sheet"></select>
+      </label>
+      <label class="f">Einheiten, die als „Ausbildungsdienst“ exportiert werden
+        <input type="text" id="tz" value="TZ" title="Mehrere mit Komma trennen">
+      </label>
+      <label class="f">Zeichenkodierung der CSV
+        <select id="enc">
+          <option value="utf8">UTF-8 (Standard)</option>
+          <option value="utf8bom">UTF-8 mit BOM (für Excel)</option>
+          <option value="cp1252">ANSI / Windows-1252</option>
+          <option value="cp850">DOS / CP850 (wie die 2026er-Datei)</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint">Termine mit mehreren Teileinheiten (zusammengefasste Zeilen) werden immer als ein „Ausbildungsdienst“ exportiert. Alle anderen Termine erhalten ihr Ausbildungsthema als „Thema“.</p>
+  </div>
+
+  <div class="card hidden" id="result">
+    <h2>3. Vorschau prüfen</h2>
+    <div class="stats" id="stats"></div>
+    <div id="skipped" class="warn hidden" style="margin-bottom:12px"></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>✓</th><th>Begin</th><th>Ende</th><th>Thema</th><th>Text</th><th>Ort</th><th>Excel-Zeile / Inhalt</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <p class="hint">Thema, Text und Ort lassen sich direkt in der Tabelle ändern. Ohne Haken wird ein Termin nicht exportiert. Änderungen gehen verloren, wenn Blatt oder Einstellungen gewechselt werden.</p>
+    <div style="margin-top:14px; display:flex; align-items:center; flex-wrap:wrap; gap:8px">
+      <button class="primary" id="save">CSV speichern</button>
+      <span id="savename" class="hint" style="margin:0"></span>
+      <span id="okmsg" class="okmsg"></span>
+    </div>
+  </div>
+</main>
+
+<script>__XLSX__</script>
+<script>__CORE__</script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var wb = null, fileBase = "Dienstplan", entries = [];
+
+  function store(k, v) { try { localStorage.setItem("dp2csv_" + k, v); } catch (e) {} }
+  function load(k) { try { return localStorage.getItem("dp2csv_" + k); } catch (e) { return null; } }
+  if (load("tz")) $("tz").value = load("tz");
+  if (load("enc")) $("enc").value = load("enc");
+
+  function showError(msg) { var e = $("error"); e.textContent = msg; e.classList.toggle("hidden", !msg); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  var drop = $("drop");
+  drop.onclick = function () { $("file").click(); };
+  drop.ondragover = function (e) { e.preventDefault(); drop.classList.add("hover"); };
+  drop.ondragleave = function () { drop.classList.remove("hover"); };
+  drop.ondrop = function (e) { e.preventDefault(); drop.classList.remove("hover"); if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); };
+  $("file").onchange = function () { if (this.files[0]) readFile(this.files[0]); this.value = ""; };
+
+  function readFile(f) {
+    showError("");
+    fileBase = f.name.replace(/\.[^.]+$/, "");
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        wb = XLSX.read(new Uint8Array(rd.result), { type: "array" });
+      } catch (err) { showError("Die Datei konnte nicht gelesen werden: " + err.message); return; }
+      var sel = $("sheet"); sel.innerHTML = "";
+      wb.SheetNames.forEach(function (n, i) { var o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
+      drop.innerHTML = "<strong>" + esc(f.name) + "</strong><br>Andere Datei: hierher ziehen oder klicken";
+      $("settings").classList.remove("hidden");
+      run();
+    };
+    rd.readAsArrayBuffer(f);
+  }
+
+  function run() {
+    if (!wb) return;
+    showError(""); $("okmsg").textContent = "";
+    var ws = wb.Sheets[$("sheet").value];
+    var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+    var tz = $("tz").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var res;
+    try { res = DPCore.convert(rows, ws["!merges"] || [], { tzEinheiten: tz }); }
+    catch (err) { $("result").classList.add("hidden"); showError(err.message); return; }
+    entries = res.entries.map(function (e) { e.on = true; return e; });
+    render(res);
+  }
+
+  function render(res) {
+    $("result").classList.remove("hidden");
+    $("stats").innerHTML = "<span><b>" + entries.length + "</b> Termine erkannt</span>" +
+      (res.skipped.length ? "<span style='color:var(--warn)'><b>" + res.skipped.length + "</b> Zeilen übersprungen</span>" : "");
+    var sk = $("skipped");
+    if (res.skipped.length) {
+      sk.innerHTML = "<b>Nicht exportiert</b> (bitte ggf. später manuell in DIVERA anlegen):<ul>" +
+        res.skipped.map(function (s) { return "<li>Zeile " + s.zeile + " – " + esc(s.datum || "ohne Datum") + " – " + esc(s.thema) + ": " + esc(s.grund) + "</li>"; }).join("") + "</ul>";
+      sk.classList.remove("hidden");
+    } else sk.classList.add("hidden");
+
+    var tb = $("tbody"); tb.innerHTML = "";
+    entries.forEach(function (e, i) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td><input type='checkbox' checked></td><td class='nw'>" + e.begin + "</td><td class='nw'>" + e.ende + "</td>" +
+        "<td class='ed' contenteditable='true' data-k='thema'>" + esc(e.thema) + "</td>" +
+        "<td class='ed' contenteditable='true' data-k='text'>" + esc(e.text) + "</td>" +
+        "<td class='ed' contenteditable='true' data-k='ort'>" + esc(e.ort) + "</td>" +
+        "<td class='src'>" + e.zeile + " · " + esc(e.quelle) + "</td>";
+      tr.querySelector("input").onchange = function () { e.on = this.checked; tr.classList.toggle("off", !this.checked); updateSave(); };
+      tr.querySelectorAll(".ed").forEach(function (td) {
+        td.oninput = function () { e[td.dataset.k] = td.textContent.replace(/\s+/g, " ").trim(); };
+        td.onkeydown = function (ev) { if (ev.key === "Enter") { ev.preventDefault(); td.blur(); } };
+      });
+      tb.appendChild(tr);
+    });
+    updateSave();
+  }
+
+  function outName() { return fileBase + "_DIVERA.csv"; }
+  function updateSave() {
+    var n = entries.filter(function (e) { return e.on; }).length;
+    $("save").disabled = n === 0;
+    $("save").textContent = "CSV speichern (" + n + " Termine)";
+    $("savename").textContent = "Dateiname: " + outName();
+  }
+
+  $("sheet").onchange = run;
+  $("tz").onchange = function () { store("tz", this.value); run(); };
+  $("enc").onchange = function () { store("enc", this.value); $("okmsg").textContent = ""; };
+
+  $("save").onclick = async function () {
+    var csv = DPCore.toCSV(entries.filter(function (e) { return e.on; }));
+    var bytes = DPCore.encode(csv, $("enc").value);
+    if (bytes.unsupported && bytes.unsupported.length) {
+      if (!confirm("Diese Zeichen gibt es in der gewählten Kodierung nicht und werden als „?“ gespeichert:\n\n" + bytes.unsupported.join(" ") + "\n\nTrotzdem speichern?")) return;
+    }
+    var blob = new Blob([bytes], { type: "text/csv" });
+    if (window.showSaveFilePicker) {
+      try {
+        var h = await window.showSaveFilePicker({ suggestedName: outName(), types: [{ description: "CSV-Datei", accept: { "text/csv": [".csv"] } }] });
+        var w = await h.createWritable(); await w.write(blob); await w.close();
+        $("okmsg").textContent = "Gespeichert: " + h.name; return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = outName();
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    $("okmsg").textContent = "Im Download-Ordner gespeichert.";
+  };
+})();
+</script>
+</body>
+</html>

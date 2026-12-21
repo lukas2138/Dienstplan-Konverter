@@ -1,0 +1,13 @@
+{
+  "name": "dienstplan-konverter",
+  "version": "1.0.0",
+  "description": "Wandelt THW-Dienstpläne (Excel) in CSV-Dateien für den Terminimport in DIVERA 24/7 um.",
+  "private": true,
+  "scripts": {
+    "build": "node build.js",
+    "test": "node tests/test.js"
+  },
+  "devDependencies": {
+    "xlsx": "0.18.5"
+  }
+}
