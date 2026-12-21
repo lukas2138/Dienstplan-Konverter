@@ -46,6 +46,68 @@
     return pad(d.d) + "." + pad(d.m) + "." + d.y + " " + pad(t.h) + ":" + pad(t.mi);
   }
 
+  function isoDate(d) { return d.y + "-" + pad(d.m) + "-" + pad(d.d); }
+
+  // Datumsbereich wie "09.-11.04.27", "30.04.-02.05.2027" oder "09.04.27 - 11.04.27"
+  function parseDateRange(v) {
+    var s = norm(v);
+    var m = s.match(/^(\d{1,2})\.(?:(\d{1,2})\.(?:(\d{2}|\d{4}))?)?\s*(?:-|–|bis)\s*(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/);
+    if (!m) return null;
+    var y2 = +m[6]; if (y2 < 100) y2 += 2000;
+    var m2 = +m[5], m1 = m[2] ? +m[2] : m2;
+    var y1 = m[3] ? +m[3] : (m1 > m2 ? y2 - 1 : y2); if (y1 < 100) y1 += 2000;
+    var from = { d: +m[1], m: m1, y: y1 }, to = { d: +m[4], m: m2, y: y2 };
+    if (!validDate(from) || !validDate(to) || sortKey(from, { h: 0, mi: 0 }) > sortKey(to, { h: 0, mi: 0 })) return null;
+    return { from: from, to: to };
+  }
+
+  function validDate(d) {
+    var dt = new Date(Date.UTC(d.y, d.m - 1, d.d));
+    return dt.getUTCFullYear() === d.y && dt.getUTCMonth() === d.m - 1 && dt.getUTCDate() === d.d;
+  }
+
+  function sortKey(d, t) { return "" + d.y + pad(d.m) + pad(d.d) + pad(t.h) + pad(t.mi); }
+
+  // Sortierschlüssel aus "TT.MM.JJJJ hh:mm"
+  function keyOf(begin) {
+    var m = String(begin).match(/^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})$/);
+    return m ? m[3] + m[2] + m[1] + m[4] + m[5] : "";
+  }
+
+  /* Manuell erfasster Termin.
+     f: { beginDatum:"JJJJ-MM-TT", beginZeit:"hh:mm", endeDatum, endeZeit, thema, text, ort }
+     Rückgabe: { entry } oder { fehler: [..] } */
+  function manualEntry(f) {
+    var fehler = [];
+    function d(iso, name) {
+      var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      var r = m ? { y: +m[1], m: +m[2], d: +m[3] } : null;
+      if (!r || !validDate(r)) { fehler.push(name + ": bitte ein gültiges Datum eingeben."); return null; }
+      return r;
+    }
+    function t(hm, name) {
+      var m = String(hm || "").match(/^(\d{1,2}):(\d{2})$/);
+      var r = m ? { h: +m[1], mi: +m[2] } : null;
+      if (!r || r.h > 23 || r.mi > 59) { fehler.push(name + ": bitte eine gültige Uhrzeit eingeben."); return null; }
+      return r;
+    }
+    var bd = d(f.beginDatum, "Begin – Datum"), bt = t(f.beginZeit, "Begin – Uhrzeit");
+    var ed = d(f.endeDatum, "Ende – Datum"), et = t(f.endeZeit, "Ende – Uhrzeit");
+    var thema = norm(f.thema);
+    if (!thema) fehler.push("Thema: bitte ausfüllen.");
+    if (bd && bt && ed && et && sortKey(ed, et) <= sortKey(bd, bt)) fehler.push("Ende muss nach dem Begin liegen.");
+    if (fehler.length) return { fehler: fehler };
+    return { entry: { begin: fmt(bd, bt), ende: fmt(ed, et), thema: thema, text: norm(f.text), ort: norm(f.ort), manuell: true } };
+  }
+
+  // Termin chronologisch einfügen (hinter Termine mit gleichem Begin)
+  function insertSorted(list, entry) {
+    var k = keyOf(entry.begin), i = 0;
+    while (i < list.length && keyOf(list[i].begin) <= k) i++;
+    list.splice(i, 0, entry);
+    return i;
+  }
+
   // Spalten über die Kopfzeile finden (Zeile mit "Datum" und "Uhrzeit")
   var HEADS = {
     datum: /^datum$/i,
@@ -150,31 +212,42 @@
       });
       var label = uniq(items.map(function (i) { return i.thema; })).join(" / ") || "(ohne Thema)";
       var dateTxt = typeof g.dateRaw === "number" ? (function (d) { return pad(d.d) + "." + pad(d.m) + "." + d.y; })(serialToDate(g.dateRaw)) : norm(g.dateRaw);
-      var d = parseDate(g.dateRaw);
-      var t = parseTimeRange(g.timeRaw);
-      if (!d || !t) {
-        var why = !d ? ("kein eindeutiges Datum („" + (dateTxt || "leer") + "“)") : ("keine Uhrzeit („" + norm(g.timeRaw) + "“)");
-        skipped.push({ zeile: excelRow, datum: dateTxt, uhrzeit: norm(g.timeRaw), thema: label, grund: why });
-        return;
-      }
-      var endDay = (t.end.h * 60 + t.end.mi) <= (t.start.h * 60 + t.start.mi) ? addDays(d, 1) : d;
-      var endT = t.end.h === 24 ? { h: 23, mi: 59 } : t.end;
-
       var einheiten = uniq(items.map(function (i) { return i.einheit; }));
       var isSammel = items.length > 1;
       var isTZ = einheiten.length > 0 && einheiten.every(function (e) { return tz.indexOf(e.toLowerCase()) >= 0; });
       var thema = (isSammel || isTZ) ? sammelThema : label;
       var anzug = uniq(items.map(function (i) { return i.anzug; })).join(" / ");
       var ort = uniq(items.map(function (i) { return i.ort; })).join(" / ");
+      var text = anzug ? "Kleiderordnung: " + anzug : "";
+      var quelle = einheiten.join(", ") + (einheiten.length ? ": " : "") + label;
+
+      var d = parseDate(g.dateRaw);
+      var t = parseTimeRange(g.timeRaw);
+      if (!d || !t) {
+        var why = !d ? ("kein eindeutiges Datum („" + (dateTxt || "leer") + "“)") : ("keine Uhrzeit („" + norm(g.timeRaw) + "“)");
+        var range = d ? { from: d, to: d } : parseDateRange(g.dateRaw);
+        skipped.push({
+          zeile: excelRow, datum: dateTxt, uhrzeit: norm(g.timeRaw), thema: label, grund: why,
+          // Vorschlagswerte für die manuelle Erfassung
+          vorschlag: {
+            beginDatum: range ? isoDate(range.from) : "",
+            endeDatum: range ? isoDate(range.to) : "",
+            thema: thema, text: text, ort: ort, quelle: quelle
+          }
+        });
+        return;
+      }
+      var endDay = (t.end.h * 60 + t.end.mi) <= (t.start.h * 60 + t.start.mi) ? addDays(d, 1) : d;
+      var endT = t.end.h === 24 ? { h: 23, mi: 59 } : t.end;
 
       entries.push({
         zeile: excelRow,
         begin: fmt(d, t.start),
         ende: fmt(endDay, endT),
         thema: thema,
-        text: anzug ? "Kleiderordnung: " + anzug : "",
+        text: text,
         ort: ort,
-        quelle: einheiten.join(", ") + (einheiten.length ? ": " : "") + label
+        quelle: quelle
       });
     });
     return { entries: entries, skipped: skipped, headerRow: hd.row + 1 };
@@ -223,6 +296,7 @@
     return out;
   }
 
-  var api = { convert: convert, toCSV: toCSV, encode: encode, parseTimeRange: parseTimeRange, parseDate: parseDate };
+  var api = { convert: convert, toCSV: toCSV, encode: encode, parseTimeRange: parseTimeRange, parseDate: parseDate,
+    parseDateRange: parseDateRange, manualEntry: manualEntry, insertSorted: insertSorted };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.DPCore = api;
 })(typeof window !== "undefined" ? window : this);
