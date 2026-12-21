@@ -53,7 +53,7 @@ Begin;Ende;Thema;Text;Ort
 | ANSI / Windows-1252 | ältere Windows-Programme |
 | DOS / CP850 | Zeichensatz der bisherigen DIVERA-CSV von 2026 |
 
-Welche Kodierung DIVERA erwartet, ist hier nicht dokumentiert. Am besten den Import einmal mit wenigen Terminen testen.
+DIVERA übernimmt die CSV mit der Standardeinstellung „UTF-8 mit BOM“ inklusive Umlauten (getestet im Dezember 2026).
 
 ## Entwicklung
 
