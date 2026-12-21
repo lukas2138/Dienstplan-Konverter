@@ -93,13 +93,14 @@
       </label>
       <label class="f">Zeichenkodierung der CSV
         <select id="enc">
-          <option value="utf8">UTF-8 (Standard)</option>
-          <option value="utf8bom">UTF-8 mit BOM (für Excel)</option>
+          <option value="utf8bom" selected>UTF-8 mit BOM (Standard, Umlaute in Excel korrekt)</option>
+          <option value="utf8">UTF-8 ohne BOM</option>
           <option value="cp1252">ANSI / Windows-1252</option>
           <option value="cp850">DOS / CP850 (wie die 2026er-Datei)</option>
         </select>
       </label>
     </div>
+    <p class="hint">Zeichenkodierung: „UTF-8 mit BOM“ wird von Excel und den meisten Import-Funktionen erkannt. „UTF-8 ohne BOM“ nur wählen, wenn ein Import die BOM nicht verträgt – Excel zeigt Umlaute dann falsch an (z. B. „Ã¼“ statt „ü“).</p>
     <p class="hint">Termine mit mehreren Teileinheiten (zusammengefasste Zeilen) werden immer als ein „Ausbildungsdienst“ exportiert. Alle anderen Termine erhalten ihr Ausbildungsthema als „Thema“.</p>
   </div>
 
@@ -153,7 +154,7 @@
   function store(k, v) { try { localStorage.setItem("dp2csv_" + k, v); } catch (e) {} }
   function load(k) { try { return localStorage.getItem("dp2csv_" + k); } catch (e) { return null; } }
   if (load("tz")) $("tz").value = load("tz");
-  if (load("enc")) $("enc").value = load("enc");
+  if (load("enc_v2")) $("enc").value = load("enc_v2");
 
   function showError(msg) { var e = $("error"); e.textContent = msg; e.classList.toggle("hidden", !msg); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -296,7 +297,7 @@
 
   $("sheet").onchange = function () { run(true); };
   $("tz").onchange = function () { run(true); };
-  $("enc").onchange = function () { store("enc", this.value); $("okmsg").textContent = ""; };
+  $("enc").onchange = function () { store("enc_v2", this.value); $("okmsg").textContent = ""; };
 
   $("save").onclick = async function () {
     var csv = DPCore.toCSV(entries.filter(function (e) { return e.on; }));
