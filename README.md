@@ -48,8 +48,8 @@ Begin;Ende;Thema;Text;Ort
 
 | Einstellung | Verwendung |
 |---|---|
-| UTF-8 (Standard) | allgemeiner Standard für Importe |
-| UTF-8 mit BOM | wenn die CSV in Excel geöffnet werden soll |
+| UTF-8 mit BOM (Standard) | Umlaute werden in Excel und den meisten Importen korrekt erkannt |
+| UTF-8 ohne BOM | nur, wenn ein Import die BOM nicht verträgt – Excel zeigt Umlaute dann falsch an („Ã¼“ statt „ü“) |
 | ANSI / Windows-1252 | ältere Windows-Programme |
 | DOS / CP850 | Zeichensatz der bisherigen DIVERA-CSV von 2026 |
 
