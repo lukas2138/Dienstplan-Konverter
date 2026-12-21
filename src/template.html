@@ -42,6 +42,30 @@
   .hint { color:var(--muted); font-size:12.5px; margin-top:8px; }
   .okmsg { color:var(--ok); font-weight:600; margin-left:12px; }
   .hidden { display:none; }
+  .warn li { margin:3px 0; }
+  .warn li.done { color:#6b7280; }
+  .mini { font-size:12.5px; padding:3px 10px; border-radius:5px; margin-left:8px; background:#fff; color:var(--blue); border:1px solid #9fb0d6; }
+  .mini:hover { background:#eef3ff; }
+  .tag { display:inline-block; font-size:11px; font-weight:600; color:#fff; background:var(--ok); border-radius:3px; padding:0 5px; margin-right:4px; }
+  .secondary { background:#fff; color:var(--blue); border:1px solid #9fb0d6; }
+  .secondary:hover { background:#eef3ff; }
+  .del { background:none; color:#a12; padding:0 4px; font-size:16px; line-height:1; }
+  tr.new td { animation: flash 1.6s ease-out; }
+  @keyframes flash { from { background:#dff3e5; } to { background:transparent; } }
+  dialog { border:0; border-radius:10px; padding:0; width:min(600px, 94vw); overflow:hidden; box-shadow:0 10px 40px rgba(0,0,0,.25); color:var(--text); }
+  dialog::backdrop { background:rgba(20,30,60,.45); }
+  dialog form { padding:18px 22px 20px; }
+  dialog h3 { margin:0 0 4px; font-size:17px; color:var(--blue); }
+  dialog .src { color:var(--muted); font-size:12.5px; margin:0 0 14px; }
+  .grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px 14px; }
+  .grid .full { grid-column:1 / -1; }
+  .grid fieldset { min-width:0; border:1px solid var(--line); border-radius:6px; padding:8px 10px 10px; margin:0; display:flex; gap:8px; }
+  .grid legend { font-size:13px; color:var(--muted); padding:0 4px; }
+  .grid input { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:5px; width:100%; min-width:0; }
+  .grid fieldset input[type=date] { flex:1.4; } .grid fieldset input[type=time] { flex:1; }
+  .grid label.f input { min-width:0; }
+  #mErr { margin-top:12px; }
+  .dlgbtns { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
   code { background:#eef1f7; padding:1px 4px; border-radius:3px; }
 </style>
 </head>
@@ -85,18 +109,38 @@
     <div id="skipped" class="warn hidden" style="margin-bottom:12px"></div>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>✓</th><th>Begin</th><th>Ende</th><th>Thema</th><th>Text</th><th>Ort</th><th>Excel-Zeile / Inhalt</th></tr></thead>
+        <thead><tr><th>✓</th><th>Begin</th><th>Ende</th><th>Thema</th><th>Text</th><th>Ort</th><th>Excel-Zeile / Inhalt</th><th></th></tr></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
-    <p class="hint">Thema, Text und Ort lassen sich direkt in der Tabelle ändern. Ohne Haken wird ein Termin nicht exportiert. Änderungen gehen verloren, wenn Blatt oder Einstellungen gewechselt werden.</p>
+    <p class="hint">Thema, Text und Ort lassen sich direkt in der Tabelle ändern. Ohne Haken wird ein Termin nicht exportiert. Änderungen und manuell erfasste Termine gehen verloren, wenn Blatt oder Einstellungen gewechselt werden.</p>
     <div style="margin-top:14px; display:flex; align-items:center; flex-wrap:wrap; gap:8px">
       <button class="primary" id="save">CSV speichern</button>
+      <button class="secondary" id="addManual">+ Termin manuell erfassen</button>
       <span id="savename" class="hint" style="margin:0"></span>
       <span id="okmsg" class="okmsg"></span>
     </div>
   </div>
 </main>
+
+<dialog id="dlg">
+  <form method="dialog" id="mForm" novalidate>
+    <h3>Termin manuell erfassen</h3>
+    <p class="src" id="mSrc"></p>
+    <div class="grid">
+      <fieldset><legend>Begin *</legend><input type="date" id="mBd" required><input type="time" id="mBt" required></fieldset>
+      <fieldset><legend>Ende *</legend><input type="date" id="mEd" required><input type="time" id="mEt" required></fieldset>
+      <label class="f full">Thema *<input type="text" id="mThema" required></label>
+      <label class="f full">Text<input type="text" id="mText" placeholder="z. B. Kleiderordnung: EA"></label>
+      <label class="f full">Ort<input type="text" id="mOrt"></label>
+    </div>
+    <div id="mErr" class="err hidden"></div>
+    <div class="dlgbtns">
+      <button type="button" class="secondary" id="mCancel">Abbrechen</button>
+      <button type="submit" class="primary" id="mOk">Termin übernehmen</button>
+    </div>
+  </form>
+</dialog>
 
 <script>__XLSX__</script>
 <script>__CORE__</script>
@@ -104,7 +148,7 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var wb = null, fileBase = "Dienstplan", entries = [];
+  var wb = null, fileBase = "Dienstplan", entries = [], skipped = [], lastSettings = null;
 
   function store(k, v) { try { localStorage.setItem("dp2csv_" + k, v); } catch (e) {} }
   function load(k) { try { return localStorage.getItem("dp2csv_" + k); } catch (e) { return null; } }
@@ -122,6 +166,9 @@
   $("file").onchange = function () { if (this.files[0]) readFile(this.files[0]); this.value = ""; };
 
   function readFile(f) {
+    var manual = entries.filter(function (e) { return e.manuell; }).length;
+    if (manual && !confirm(manual + " manuell erfasste(r) Termin(e) gehen beim Laden einer neuen Datei verloren. Trotzdem fortfahren?")) return;
+    entries = [];
     showError("");
     fileBase = f.name.replace(/\.[^.]+$/, "");
     var rd = new FileReader();
@@ -138,8 +185,14 @@
     rd.readAsArrayBuffer(f);
   }
 
-  function run() {
+  function settings() { return { sheet: $("sheet").value, tz: $("tz").value }; }
+  function run(ask) {
     if (!wb) return;
+    var manual = entries.filter(function (e) { return e.manuell; }).length;
+    if (ask && manual && !confirm(manual + " manuell erfasste(r) Termin(e) gehen verloren. Trotzdem fortfahren?")) {
+      $("sheet").value = lastSettings.sheet; $("tz").value = lastSettings.tz; return;
+    }
+    lastSettings = settings(); store("tz", lastSettings.tz);
     showError(""); $("okmsg").textContent = "";
     var ws = wb.Sheets[$("sheet").value];
     var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
@@ -148,37 +201,90 @@
     try { res = DPCore.convert(rows, ws["!merges"] || [], { tzEinheiten: tz }); }
     catch (err) { $("result").classList.add("hidden"); showError(err.message); return; }
     entries = res.entries.map(function (e) { e.on = true; return e; });
-    render(res);
+    skipped = res.skipped.map(function (s) { s.erfasst = null; return s; });
+    render();
   }
 
-  function render(res) {
+  function render(highlight) {
     $("result").classList.remove("hidden");
-    $("stats").innerHTML = "<span><b>" + entries.length + "</b> Termine erkannt</span>" +
-      (res.skipped.length ? "<span style='color:var(--warn)'><b>" + res.skipped.length + "</b> Zeilen übersprungen</span>" : "");
+    var manual = entries.filter(function (e) { return e.manuell; }).length;
+    var open = skipped.filter(function (s) { return !s.erfasst; }).length;
+    $("stats").innerHTML = "<span><b>" + (entries.length - manual) + "</b> Termine erkannt</span>" +
+      (manual ? "<span style='color:var(--ok)'><b>" + manual + "</b> manuell erfasst</span>" : "") +
+      (open ? "<span style='color:var(--warn)'><b>" + open + "</b> Zeilen übersprungen</span>" : "");
     var sk = $("skipped");
-    if (res.skipped.length) {
-      sk.innerHTML = "<b>Nicht exportiert</b> (bitte ggf. später manuell in DIVERA anlegen):<ul>" +
-        res.skipped.map(function (s) { return "<li>Zeile " + s.zeile + " – " + esc(s.datum || "ohne Datum") + " – " + esc(s.thema) + ": " + esc(s.grund) + "</li>"; }).join("") + "</ul>";
+    if (skipped.length) {
+      sk.innerHTML = "<b>Nicht automatisch exportiert</b> – mit „Erfassen“ als Termin übernehmen:<ul>" +
+        skipped.map(function (s, i) {
+          return "<li" + (s.erfasst ? " class='done'" : "") + ">Zeile " + s.zeile + " – " + esc(s.datum || "ohne Datum") + " – " + esc(s.thema) + ": " + esc(s.grund) +
+            (s.erfasst ? " <span class='tag'>erfasst</span>" : "<button class='mini' data-skip='" + i + "'>Erfassen</button>") + "</li>";
+        }).join("") + "</ul>";
+      sk.querySelectorAll("button[data-skip]").forEach(function (b) { b.onclick = function () { openDialog(skipped[+b.dataset.skip]); }; });
       sk.classList.remove("hidden");
     } else sk.classList.add("hidden");
 
     var tb = $("tbody"); tb.innerHTML = "";
     entries.forEach(function (e, i) {
       var tr = document.createElement("tr");
-      tr.innerHTML = "<td><input type='checkbox' checked></td><td class='nw'>" + e.begin + "</td><td class='nw'>" + e.ende + "</td>" +
+      if (!e.on) tr.className = "off";
+      if (e === highlight) tr.classList.add("new");
+      var src = e.manuell ? "<span class='tag'>manuell</span>" + (e.skip ? "Zeile " + e.skip.zeile + " · " + esc(e.skip.vorschlag.quelle) : "")
+                          : e.zeile + " · " + esc(e.quelle);
+      tr.innerHTML = "<td><input type='checkbox'" + (e.on ? " checked" : "") + "></td><td class='nw'>" + e.begin + "</td><td class='nw'>" + e.ende + "</td>" +
         "<td class='ed' contenteditable='true' data-k='thema'>" + esc(e.thema) + "</td>" +
         "<td class='ed' contenteditable='true' data-k='text'>" + esc(e.text) + "</td>" +
         "<td class='ed' contenteditable='true' data-k='ort'>" + esc(e.ort) + "</td>" +
-        "<td class='src'>" + e.zeile + " · " + esc(e.quelle) + "</td>";
+        "<td class='src'>" + src + "</td>" +
+        "<td>" + (e.manuell ? "<button class='del' title='Manuellen Termin entfernen'>✕</button>" : "") + "</td>";
       tr.querySelector("input").onchange = function () { e.on = this.checked; tr.classList.toggle("off", !this.checked); updateSave(); };
+      var del = tr.querySelector(".del");
+      if (del) del.onclick = function () {
+        if (!confirm("Manuell erfassten Termin „" + e.thema + "“ (" + e.begin + ") entfernen?")) return;
+        entries.splice(entries.indexOf(e), 1);
+        if (e.skip) e.skip.erfasst = null;
+        render();
+      };
       tr.querySelectorAll(".ed").forEach(function (td) {
         td.oninput = function () { e[td.dataset.k] = td.textContent.replace(/\s+/g, " ").trim(); };
         td.onkeydown = function (ev) { if (ev.key === "Enter") { ev.preventDefault(); td.blur(); } };
       });
       tb.appendChild(tr);
+      if (e === highlight) setTimeout(function () { tr.scrollIntoView({ block: "center", behavior: "smooth" }); }, 0);
     });
     updateSave();
   }
+
+  // ---- Manuelle Erfassung ----
+  var dlg = $("dlg"), currentSkip = null;
+  function openDialog(skip) {
+    currentSkip = skip || null;
+    var v = skip ? skip.vorschlag : { beginDatum: "", endeDatum: "", thema: "", text: "", ort: "" };
+    $("mSrc").textContent = skip ? "Aus Excel-Zeile " + skip.zeile + ": " + (skip.datum || "ohne Datum") + (skip.uhrzeit ? " · " + skip.uhrzeit : "") + " · " + v.quelle
+                                 : "Neuer Termin ohne Bezug zur Excel-Datei.";
+    $("mBd").value = v.beginDatum; $("mBt").value = "";
+    $("mEd").value = v.endeDatum; $("mEt").value = "";
+    $("mThema").value = v.thema; $("mText").value = v.text; $("mOrt").value = v.ort;
+    $("mErr").classList.add("hidden");
+    dlg.showModal();
+    (v.beginDatum ? $("mBt") : $("mBd")).focus();
+  }
+  // Ende-Datum mitführen, solange es leer ist oder vor dem Begin liegt
+  $("mBd").onchange = function () { if (!$("mEd").value || $("mEd").value < this.value) $("mEd").value = this.value; };
+  $("mCancel").onclick = function () { dlg.close(); };
+  $("addManual").onclick = function () { openDialog(null); };
+  $("mForm").onsubmit = function (ev) {
+    ev.preventDefault();
+    var r = DPCore.manualEntry({ beginDatum: $("mBd").value, beginZeit: $("mBt").value, endeDatum: $("mEd").value, endeZeit: $("mEt").value,
+                                 thema: $("mThema").value, text: $("mText").value, ort: $("mOrt").value });
+    if (r.fehler) {
+      $("mErr").innerHTML = r.fehler.map(esc).join("<br>"); $("mErr").classList.remove("hidden"); return;
+    }
+    var e = r.entry; e.on = true; e.skip = currentSkip;
+    if (currentSkip) currentSkip.erfasst = e;
+    DPCore.insertSorted(entries, e);
+    dlg.close(); $("okmsg").textContent = "";
+    render(e);
+  };
 
   function outName() { return fileBase + "_DIVERA.csv"; }
   function updateSave() {
@@ -188,8 +294,8 @@
     $("savename").textContent = "Dateiname: " + outName();
   }
 
-  $("sheet").onchange = run;
-  $("tz").onchange = function () { store("tz", this.value); run(); };
+  $("sheet").onchange = function () { run(true); };
+  $("tz").onchange = function () { run(true); };
   $("enc").onchange = function () { store("enc", this.value); $("okmsg").textContent = ""; };
 
   $("save").onclick = async function () {

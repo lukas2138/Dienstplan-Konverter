@@ -10,7 +10,8 @@ Die Anwendung ist eine einzelne HTML-Datei. Sie läuft unter Windows 10 und 11 i
 2. Die Excel-Datei des Dienstplans in das Fenster ziehen oder per Klick auswählen.
 3. Tabellenblatt, Einheiten und Zeichenkodierung prüfen.
 4. Die Vorschau kontrollieren. Thema, Text und Ort lassen sich direkt in der Tabelle ändern. Termine ohne Haken werden nicht exportiert.
-5. „CSV speichern“ klicken. Der Dateiname lautet `<Excel-Dateiname>_DIVERA.csv`.
+5. Übersprungene Zeilen bei Bedarf manuell erfassen (siehe unten).
+6. „CSV speichern“ klicken. Der Dateiname lautet `<Excel-Dateiname>_DIVERA.csv`.
 
 ## Aufbau der CSV
 
@@ -32,6 +33,16 @@ Begin;Ende;Thema;Text;Ort
 - Zusammengefasste Zeilen (verbundene Datum-/Uhrzeit-Zellen, z. B. Zugtrupp, B, FGr SB und FGr N am selben Abend) werden zu einem Termin.
 - Zeilen ohne verwertbare Uhrzeit („folgt“) oder mit Datumsbereich („09.-11.04.27“) werden nicht exportiert. Die Anwendung listet sie auf.
 - Der Datenbereich endet an der ersten leeren Zeile nach den Terminen.
+
+## Manuelle Erfassung
+
+Übersprungene Zeilen haben in der Liste „Nicht automatisch exportiert“ einen Button **Erfassen**. Er öffnet eine Eingabemaske mit den Feldern Begin (Datum + Uhrzeit), Ende (Datum + Uhrzeit), Thema, Text und Ort.
+
+- Vorbelegt wird, was aus der Excel-Zeile bekannt ist: Datum (bei einem Datumsbereich Begin- und Ende-Datum), Thema, Kleiderordnung und Ort. Die Uhrzeiten trägst du selbst ein.
+- Mit **+ Termin manuell erfassen** lässt sich auch ein Termin ohne Bezug zur Excel-Datei anlegen.
+- Pflichtfelder sind Begin, Ende und Thema; das Ende muss nach dem Begin liegen.
+- Manuell erfasste Termine werden chronologisch in die Vorschau einsortiert, sind mit „manuell“ gekennzeichnet und lassen sich mit ✕ wieder entfernen.
+- Beim Wechsel von Tabellenblatt, Einheiten oder Datei gehen manuell erfasste Termine verloren. Die Anwendung fragt vorher nach.
 
 ## Zeichenkodierung
 
